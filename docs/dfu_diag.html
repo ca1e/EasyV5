@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STM32 DFU WebUSB 诊断页</title>
+<style>
+  body { margin: 0; padding: 24px; background: #0b1118; color: #e7eef6; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 14px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { color: #92a4b8; margin: 6px 0 14px; line-height: 1.6; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(57,213,195,.4); background: rgba(57,213,195,.1); color: #7ef0e1; font-size: 13px; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  #log { background: #070b10; border: 1px solid rgba(148,163,184,.22); border-radius: 10px; padding: 12px; height: 60vh; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.65; white-space: pre-wrap; word-break: break-all; }
+  .info { color: #c7d4e2; } .ok { color: #86efac; } .warn { color: #fcd34d; } .err { color: #fda4af; } .step { color: #39d5c3; font-weight: 600; }
+
+  /* GitHub 角标：官方用法，取自 https://github.com/tholman/github-corners */
+  .github-corner:hover .octo-arm{animation:octocat-wave 560ms ease-in-out}@keyframes octocat-wave{0%,100%{transform:rotate(0)}20%,60%{transform:rotate(-25deg)}40%,80%{transform:rotate(10deg)}}@media (max-width:500px){.github-corner:hover .octo-arm{animation:none}.github-corner .octo-arm{animation:octocat-wave 560ms ease-in-out}}
+</style>
+</head>
+<body>
+<!-- GitHub 角标：官方代码，取自 https://github.com/tholman/github-corners（仅替换 href） -->
+<a href="https://github.com/ca1e/EasyV5/" class="github-corner" aria-label="View source on GitHub"><svg width="80" height="80" viewBox="0 0 250 250" style="fill:#151513; color:#fff; position: absolute; top: 0; border: 0; right: 0; z-index: 10;" aria-hidden="true"><path d="M0,0 L115,115 L130,115 L142,142 L250,250 L250,0 Z"/><path d="M128.3,109.0 C113.8,99.7 119.0,89.6 119.0,89.6 C122.0,82.7 120.5,78.6 120.5,78.6 C119.2,72.0 123.4,76.3 123.4,76.3 C127.3,80.9 125.5,87.3 125.5,87.3 C122.9,97.6 130.6,101.9 134.4,103.2" fill="currentColor" style="transform-origin: 130px 106px;" class="octo-arm"/><path d="M115.0,115.0 C114.9,115.1 118.7,116.5 119.8,115.4 L133.7,101.6 C136.9,99.2 139.9,98.4 142.2,98.6 C133.8,88.0 127.5,74.4 143.8,58.0 C148.5,53.4 154.0,51.2 159.7,51.0 C160.3,49.4 163.2,43.6 171.4,40.1 C171.4,40.1 176.1,42.5 178.8,56.2 C183.1,58.6 187.2,61.8 190.9,65.4 C194.5,69.0 197.7,73.2 200.1,77.6 C213.8,80.2 216.3,84.9 216.3,84.9 C212.7,93.1 206.9,96.0 205.4,96.6 C205.1,102.4 203.0,107.8 198.3,112.5 C181.9,128.9 168.3,122.5 157.7,114.1 C157.9,116.9 156.7,120.9 152.7,124.9 L141.0,136.5 C139.8,137.7 141.6,141.9 141.8,141.8 Z" fill="currentColor" class="octo-body"/></svg></a>
+<h1>STM32 DFU WebUSB 分步诊断</h1>
+<p>必须在 <code>http://localhost</code> 下打开。按顺序操作，每步之间等 2～3 秒，观察是否出现 <b>event disconnect</b>：<br>
+① 点击「选择设备并打开」，等几秒 → ② 若没断开，点「认领接口 0」，等几秒 → ③ 若没断开，点「GETSTATUS」→ ④ 再点「GETSTATUS」。<br>
+把下面所有日志复制回来。本页不做任何写入/擦除。</p>
+<div class="row">
+  <button id="pick">① 选择设备并打开</button>
+  <button id="dump">查看设备信息</button>
+  <button id="claim">② 认领接口 0</button>
+  <button id="status">③ GETSTATUS</button>
+  <button id="clr">④ CLRSTATUS（清除 dfuERROR）</button>
+  <button id="close">关闭设备</button>
+  <button id="clear">清空日志</button>
+</div>
+<div id="log"></div>
+<script>
+'use strict';
+const logEl = document.getElementById('log');
+let dev = null, claimed = false, t0 = 0;
+const hex = (n, w) => (n >>> 0).toString(16).toUpperCase().padStart(w || 2, '0');
+function log(msg, cls) {
+  const d = new Date();
+  const ts = d.toLocaleTimeString('zh-CN', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+  const dt = t0 ? ' (+' + Math.round(performance.now() - t0) + 'ms)' : '';
+  const line = document.createElement('div');
+  line.className = cls || 'info';
+  line.textContent = '[' + ts + dt + '] ' + msg;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function devInfo(d) {
+  if (!d) return '(null)';
+  return (d.productName || '?') + ' ' + hex(d.vendorId, 4) + ':' + hex(d.productId, 4) + ' serial=' + (d.serialNumber || '?');
+}
+function dumpDevice() {
+  if (!dev) { log('dev 为空', 'warn'); return; }
+  log('dev: opened=' + dev.opened + ' configuration=' + (dev.configuration ? dev.configuration.configurationValue : 'null') +
+      ' configurations=[' + (dev.configurations || []).map(c => c.configurationValue).join(',') + ']', 'step');
+  if (dev.configuration) {
+    for (const it of dev.configuration.interfaces) {
+      log('  interface ' + it.interfaceNumber + ' claimed=' + it.claimed +
+          ' alternate=' + (it.alternate ? it.alternate.alternateSetting : 'null') +
+          ' alternates=[' + (it.alternates || []).map(a => a.alternateSetting + ':' + JSON.stringify(a.interfaceName || '')).join(', ') + ']');
+    }
+  }
+}
+if (!navigator.usb) {
+  log('navigator.usb 不存在：请用桌面版 Chrome/Edge，并通过 http://localhost 或 HTTPS 打开。', 'err');
+} else {
+  log('navigator.usb 可用，isSecureContext=' + window.isSecureContext + '，protocol=' + location.protocol);
+  navigator.usb.addEventListener('connect', (ev) => {
+    log('event connect: ' + devInfo(ev.device) + (ev.device === dev ? '（当前设备）' : ''), 'ok');
+    dumpDevice();
+  });
+  navigator.usb.addEventListener('disconnect', (ev) => {
+    log('event disconnect: ' + devInfo(ev.device) + (ev.device === dev ? '（当前设备）' : '（其他设备）'), 'err');
+    if (ev.device === dev) { log('当前设备已从系统断开。opened=' + dev.opened + ' claimed=' + claimed, 'err'); }
+  });
+}
+document.getElementById('pick').addEventListener('click', async () => {
+  try {
+    log('调用 navigator.usb.requestDevice({vendorId:0x0483, productId:0xdf11}) …', 'step');
+    dev = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x0483, productId: 0xdf11 }] });
+    log('已选择设备: ' + devInfo(dev));
+    t0 = performance.now();
+    log('调用 device.open() …', 'step');
+    await dev.open();
+    log('device.open() 已完成。opened=' + dev.opened, 'ok');
+    dumpDevice();
+    log('等待 2～3 秒，看是否出现 event disconnect；若没有，再点第 ② 步。');
+  } catch (e) {
+    log('pick/open 异常: ' + (e && e.name) + ': ' + (e && e.message ? e.message : e), 'err');
+  }
+});
+document.getElementById('dump').addEventListener('click', dumpDevice);
+document.getElementById('claim').addEventListener('click', async () => {
+  if (!dev) { log('请先选择并打开设备。', 'warn'); return; }
+  try {
+    const intf = dev.configuration && dev.configuration.interfaces.find(i => i.interfaceNumber === 0);
+    const n = intf ? intf.interfaceNumber : 0;
+    log('调用 claimInterface(' + n + ') … opened=' + dev.opened + ' claimed=' + (intf ? intf.claimed : '?'), 'step');
+    await dev.claimInterface(n);
+    claimed = true;
+    log('claimInterface(' + n + ') 已返回。', 'ok');
+    dumpDevice();
+    log('等待 2～3 秒，看是否出现 event disconnect；若没有，再点第 ③ 步。');
+  } catch (e) {
+    log('claimInterface 异常: ' + (e && e.name) + ': ' + (e && e.message ? e.message : e), 'err');
+  }
+});
+document.getElementById('status').addEventListener('click', async () => {
+  if (!dev) { log('请先选择并打开设备。', 'warn'); return; }
+  try {
+    log('调用 controlTransferIn GETSTATUS …', 'step');
+    const res = await dev.controlTransferIn({ requestType: 'class', recipient: 'interface', request: 3, value: 0, index: 0 }, 6);
+    let s = 'status=' + res.status;
+    if (res.data) {
+      const b = [];
+      for (let i = 0; i < res.data.byteLength; i++) b.push(hex(res.data.getUint8(i)));
+      s += ' data=[' + b.join(' ') + ']';
+      if (res.data.byteLength === 6) {
+        s += '  bStatus=' + res.data.getUint8(0) +
+             ' pollTimeout=' + (res.data.getUint8(1) | (res.data.getUint8(2) << 8) | (res.data.getUint8(3) << 16)) +
+             ' bState=' + res.data.getUint8(4) + ' iString=' + res.data.getUint8(5);
+      }
+    }
+    log('GETSTATUS 返回: ' + s, res.status === 'ok' ? 'ok' : 'warn');
+  } catch (e) {
+    log('GETSTATUS 异常: ' + (e && e.name) + ': ' + (e && e.message ? e.message : e), 'err');
+  }
+});
+document.getElementById('clr').addEventListener('click', async () => {
+  if (!dev) { log('请先选择并打开设备。', 'warn'); return; }
+  try {
+    log('调用 controlTransferOut CLRSTATUS (request=4) …', 'step');
+    const res = await dev.controlTransferOut({ requestType: 'class', recipient: 'interface', request: 4, value: 0, index: 0 });
+    log('CLRSTATUS 返回: status=' + res.status + ' bytesWritten=' + res.bytesWritten, res.status === 'ok' ? 'ok' : 'warn');
+    log('等待约 200 ms 后，再点「③ GETSTATUS」查看 bStatus/bState 是否变成 0 / 2 (dfuIDLE)。');
+  } catch (e) {
+    log('CLRSTATUS 异常: ' + (e && e.name) + ': ' + (e && e.message ? e.message : e), 'err');
+  }
+});
+document.getElementById('close').addEventListener('click', async () => {
+  if (!dev) return;
+  try {
+    log('调用 device.close() …', 'step');
+    if (dev.opened) await dev.close();
+    claimed = false;
+    log('device.close() 已完成。opened=' + dev.opened, 'ok');
+  } catch (e) {
+    log('close 异常: ' + (e && e.name) + ': ' + (e && e.message ? e.message : e), 'err');
+  }
+});
+document.getElementById('clear').addEventListener('click', () => { logEl.replaceChildren(); });
+</script>
+</body>
+</html>

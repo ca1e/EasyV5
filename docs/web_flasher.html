@@ -1,0 +1,1448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>STM32 DfuSe WebUSB 离线烧录器</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --panel: rgba(18, 26, 37, .86);
+  --panel-2: rgba(13, 20, 29, .72);
+  --line: rgba(148, 163, 184, .15);
+  --line-2: rgba(148, 163, 184, .28);
+  --txt: #e7eef6;
+  --muted: #92a4b8;
+  --dim: #64758a;
+  --accent: #39d5c3;
+  --accent-2: #22b8cf;
+  --accent-ink: #04211f;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --err: #fb7185;
+  --blue: #60a5fa;
+  --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body {
+  min-height: 100vh;
+  color: var(--txt);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.6;
+  background:
+    radial-gradient(1100px 620px at 88% -12%, rgba(57, 213, 195, .11), transparent 62%),
+    radial-gradient(900px 520px at -8% 6%, rgba(96, 165, 250, .09), transparent 58%),
+    linear-gradient(180deg, #0b1118 0%, #0a1017 48%, #080c11 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+code {
+  font-family: var(--mono);
+  font-size: .92em;
+  color: #cfe7e3;
+  background: rgba(57, 213, 195, .08);
+  border: 1px solid rgba(57, 213, 195, .14);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.wrap { max-width: 1240px; margin: 0 auto; padding: 30px 22px 48px; }
+
+/* ---------- hero ---------- */
+.hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 26px; }
+.hero-main { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
+.hero-icon {
+  flex: 0 0 auto; width: 50px; height: 50px; border-radius: 14px;
+  display: grid; place-items: center;
+  background: linear-gradient(145deg, rgba(57, 213, 195, .2), rgba(34, 184, 207, .06));
+  border: 1px solid rgba(57, 213, 195, .35);
+  box-shadow: 0 10px 30px -12px rgba(57, 213, 195, .55), inset 0 1px 0 rgba(255, 255, 255, .08);
+  color: var(--accent);
+}
+.eyebrow { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .16em; color: var(--accent); margin-bottom: 4px; }
+.eyebrow .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 650; letter-spacing: -.02em; }
+.sub { margin: 7px 0 0; color: var(--muted); max-width: 760px; font-size: 12.8px; }
+.hero-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: 0 0 auto; padding-top: 4px; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  height: 24px; padding: 0 10px; border-radius: 999px;
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .02em;
+  border: 1px solid var(--line-2); color: var(--muted); background: var(--panel-2);
+}
+.pill-muted { color: var(--muted); }
+.pill-ok { color: var(--ok); border-color: rgba(74, 222, 128, .35); background: rgba(74, 222, 128, .08); }
+.pill-warn { color: var(--warn); border-color: rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .08); }
+.pill-err { color: var(--err); border-color: rgba(251, 113, 133, .38); background: rgba(251, 113, 133, .08); }
+.pill-info { color: var(--accent); border-color: rgba(57, 213, 195, .35); background: rgba(57, 213, 195, .08); }
+
+/* ---------- layout / cards ---------- */
+.grid { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, .84fr); gap: 18px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 22px 50px -34px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .035);
+  backdrop-filter: blur(10px); overflow: hidden;
+}
+.card-head { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, .015); }
+.card-head h2 { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: .01em; }
+.card-head .hint { margin-left: auto; color: var(--dim); font-family: var(--mono); font-size: 10.5px; }
+.num {
+  display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 7px;
+  font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--accent);
+  background: rgba(57, 213, 195, .1); border: 1px solid rgba(57, 213, 195, .25);
+}
+.card-body { padding: 16px; }
+.subhead {
+  display: flex; align-items: center; gap: 8px; margin: 16px 0 8px;
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
+}
+.subhead::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.empty { padding: 14px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--dim); text-align: center; font-size: 12.5px; background: rgba(0, 0, 0, .12); }
+.muted { color: var(--muted); }
+.note { margin: 10px 0 0; color: var(--dim); font-size: 12px; }
+
+/* ---------- buttons / fields ---------- */
+.btn {
+  font-family: var(--sans); font-size: 12.5px; font-weight: 600; color: var(--txt);
+  border: 1px solid var(--line-2); background: rgba(255, 255, 255, .04);
+  border-radius: 9px; padding: 8px 14px; cursor: pointer; transition: .16s ease;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+}
+.btn:hover:not(:disabled) { border-color: rgba(57, 213, 195, .5); background: rgba(57, 213, 195, .08); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .38; cursor: not-allowed; }
+.btn-primary { color: var(--accent); border-color: rgba(57, 213, 195, .35); background: rgba(57, 213, 195, .08); }
+.btn-ghost { background: transparent; color: var(--muted); }
+.btn-mini { padding: 4px 9px; font-size: 11px; font-weight: 500; border-radius: 7px; font-family: var(--mono); }
+.btn-flash {
+  color: var(--accent-ink); border: none; font-size: 14px; font-weight: 700; letter-spacing: .03em;
+  padding: 11px 22px; border-radius: 11px; min-width: 132px;
+  background: linear-gradient(135deg, #46e0cd 0%, #27c3d6 100%);
+  box-shadow: 0 12px 28px -12px rgba(57, 213, 195, .65), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.btn-flash:hover:not(:disabled) { filter: brightness(1.06); background: linear-gradient(135deg, #46e0cd 0%, #27c3d6 100%); }
+.btn-flash:disabled { filter: grayscale(.3); box-shadow: none; }
+
+.field-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.field-row label { font-size: 12px; color: var(--muted); }
+.field-row input[type="text"] {
+  width: 150px; font-family: var(--mono); font-size: 12px; color: var(--txt);
+  background: rgba(0, 0, 0, .28); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 9px; outline: none;
+}
+.field-row input[type="text"]:focus { border-color: rgba(57, 213, 195, .6); box-shadow: 0 0 0 3px rgba(57, 213, 195, .1); }
+.field-row input[type="text"]:disabled { opacity: .45; }
+.field-row .hint { font-size: 11.5px; color: var(--dim); }
+select {
+  font-family: var(--sans); font-size: 12px; color: var(--txt); background: rgba(0, 0, 0, .28);
+  border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 8px; outline: none;
+}
+
+/* ---------- dropzone ---------- */
+.dropzone {
+  position: relative; border: 1.5px dashed rgba(148, 163, 184, .32); border-radius: 13px;
+  padding: 20px 16px; text-align: center; cursor: pointer; transition: .16s ease;
+  background: linear-gradient(180deg, rgba(57, 213, 195, .035), rgba(0, 0, 0, .06));
+}
+.dropzone:hover, .dropzone:focus-visible { border-color: rgba(57, 213, 195, .65); outline: none; background: rgba(57, 213, 195, .055); }
+.dropzone.drag { border-color: var(--accent); background: rgba(57, 213, 195, .1); box-shadow: inset 0 0 0 1px rgba(57, 213, 195, .35); }
+.dropzone.disabled { opacity: .5; pointer-events: none; }
+.dz-icon { color: var(--accent); margin-bottom: 6px; }
+.dz-title { font-size: 13px; font-weight: 550; }
+.dz-sub { margin-top: 4px; color: var(--dim); font-size: 11.5px; }
+
+/* ---------- firmware info ---------- */
+.kv { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 6px 12px; margin: 14px 0 0; font-size: 12.5px; }
+.kv dt { color: var(--dim); }
+.kv dd { margin: 0; min-width: 0; font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.kv dd.plain { font-family: var(--sans); font-size: 12.5px; }
+.badge { display: inline-block; margin-left: 7px; padding: 0 6px; border-radius: 5px; font-family: var(--mono); font-size: 10px; vertical-align: 1px; }
+.badge-ok { color: var(--ok); background: rgba(74, 222, 128, .1); border: 1px solid rgba(74, 222, 128, .28); }
+.badge-warn { color: var(--warn); background: rgba(251, 191, 36, .1); border: 1px solid rgba(251, 191, 36, .28); }
+.alert { margin-top: 12px; padding: 9px 11px; border-radius: 9px; font-size: 12px; border: 1px solid; }
+.alert-error { color: #fecdd3; background: rgba(251, 113, 133, .1); border-color: rgba(251, 113, 133, .35); }
+.alert-warn { color: #fde68a; background: rgba(251, 191, 36, .08); border-color: rgba(251, 191, 36, .3); }
+
+/* ---------- device / memory map ---------- */
+.dev-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.device-info { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, .2); border: 1px solid var(--line); }
+.dev-grid { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px 10px; font-size: 12px; }
+.dev-grid dt { color: var(--dim); }
+.dev-grid dd { margin: 0; font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+.map-meta { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+.map-desc { display: block; font-size: 11px; padding: 6px 8px; margin-bottom: 8px; word-break: break-all; white-space: pre-wrap; }
+.tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px; }
+.tbl th { text-align: left; font-weight: 500; color: var(--dim); padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.tbl td { padding: 4px 6px; border-bottom: 1px solid rgba(148, 163, 184, .08); color: #c7d5e5; white-space: nowrap; }
+.tbl tr:last-child td { border-bottom: none; }
+
+/* ---------- plan ---------- */
+.plan-box { border: 1px solid var(--line); border-radius: 11px; padding: 11px 12px; background: rgba(0, 0, 0, .17); font-size: 12px; }
+.plan-summary { color: #cbd8e6; }
+.plan-summary b { color: var(--accent); font-family: var(--mono); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.chip { font-family: var(--mono); font-size: 10.5px; padding: 2px 6px; border-radius: 6px; color: #bfe9e2; background: rgba(57, 213, 195, .075); border: 1px solid rgba(57, 213, 195, .2); }
+.chip.muted { color: var(--dim); background: rgba(148, 163, 184, .06); border-color: var(--line); }
+.plan-note { margin-top: 8px; font-size: 11.5px; color: var(--warn); }
+
+/* ---------- flash controls ---------- */
+.opt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; margin-bottom: 14px; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #c9d6e4; cursor: pointer; user-select: none; }
+.check input { appearance: none; width: 15px; height: 15px; margin: 0; border-radius: 4px; border: 1px solid var(--line-2); background: rgba(0, 0, 0, .3); cursor: pointer; position: relative; flex: 0 0 auto; }
+.check input:checked { background: var(--accent); border-color: var(--accent); }
+.check input:checked::after { content: ""; position: absolute; left: 3.5px; top: 1px; width: 5px; height: 8px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(42deg); }
+.check input:disabled { opacity: .45; cursor: not-allowed; }
+.flash-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.progress-wrap { flex: 1; min-width: 200px; }
+.progress { height: 8px; border-radius: 999px; background: rgba(148, 163, 184, .13); overflow: hidden; border: 1px solid rgba(148, 163, 184, .08); }
+#progress-fill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #2bb7c9, #4be3cf); transition: width .22s ease; box-shadow: 0 0 14px rgba(57, 213, 195, .45); }
+.progress-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.progress-meta #progress-text { font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- log ---------- */
+.log-tools { margin-left: auto; display: flex; gap: 6px; }
+.log-body { padding: 0; }
+.log { height: 560px; max-height: calc(100vh - 250px); min-height: 260px; overflow: auto; padding: 12px 14px; font-family: var(--mono); font-size: 11.5px; line-height: 1.68; scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, .28) transparent; }
+.log-empty { padding: 0 16px 18px; color: var(--dim); font-size: 12px; font-family: var(--mono); }
+.log-line { display: flex; gap: 8px; align-items: baseline; word-break: break-word; }
+.log-line .ts { flex: 0 0 auto; color: #56677a; user-select: none; }
+.log-line .msg { min-width: 0; color: #c7d4e2; }
+.log-line.ok .msg { color: #86efac; }
+.log-line.warn .msg { color: #fcd34d; }
+.log-line.error .msg { color: #fda4af; }
+.log-line.step .msg { color: var(--accent); font-weight: 600; }
+.log-line.cmd .msg { color: #93c5fd; }
+
+footer { margin-top: 22px; color: var(--dim); font-size: 11.5px; display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: space-between; }
+footer code { font-size: 10.5px; }
+kbd { font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .04); }
+
+@media (max-width: 980px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .log { height: 380px; max-height: 60vh; }
+  .hero { flex-direction: column; gap: 12px; }
+  .hero-badges { flex-direction: row; flex-wrap: wrap; align-items: center; }
+}
+@media (max-width: 560px) {
+  .wrap { padding: 20px 13px 36px; }
+  h1 { font-size: 21px; }
+  .hero-icon { width: 42px; height: 42px; border-radius: 12px; }
+  .opt-grid { grid-template-columns: minmax(0, 1fr); }
+  .kv { grid-template-columns: 78px minmax(0, 1fr); }
+  .card-body { padding: 13px; }
+}
+
+/* GitHub 角标：官方用法（tholman/github-corners，仅替换 href） */
+.github-corner:hover .octo-arm{animation:octocat-wave 560ms ease-in-out}@keyframes octocat-wave{0%,100%{transform:rotate(0)}20%,60%{transform:rotate(-25deg)}40%,80%{transform:rotate(10deg)}}@media (max-width:500px){.github-corner:hover .octo-arm{animation:none}.github-corner .octo-arm{animation:octocat-wave 560ms ease-in-out}}
+</style>
+</head>
+<body>
+<!-- GitHub 角标：官方代码（tholman/github-corners，仅替换 href） -->
+<a href="https://github.com/ca1e/EasyV5/" class="github-corner" aria-label="View source on GitHub"><svg width="80" height="80" viewBox="0 0 250 250" style="fill:#151513; color:#fff; position: absolute; top: 0; border: 0; right: 0; z-index: 10;" aria-hidden="true"><path d="M0,0 L115,115 L130,115 L142,142 L250,250 L250,0 Z"/><path d="M128.3,109.0 C113.8,99.7 119.0,89.6 119.0,89.6 C122.0,82.7 120.5,78.6 120.5,78.6 C119.2,72.0 123.4,76.3 123.4,76.3 C127.3,80.9 125.5,87.3 125.5,87.3 C122.9,97.6 130.6,101.9 134.4,103.2" fill="currentColor" style="transform-origin: 130px 106px;" class="octo-arm"/><path d="M115.0,115.0 C114.9,115.1 118.7,116.5 119.8,115.4 L133.7,101.6 C136.9,99.2 139.9,98.4 142.2,98.6 C133.8,88.0 127.5,74.4 143.8,58.0 C148.5,53.4 154.0,51.2 159.7,51.0 C160.3,49.4 163.2,43.6 171.4,40.1 C171.4,40.1 176.1,42.5 178.8,56.2 C183.1,58.6 187.2,61.8 190.9,65.4 C194.5,69.0 197.7,73.2 200.1,77.6 C213.8,80.2 216.3,84.9 216.3,84.9 C212.7,93.1 206.9,96.0 205.4,96.6 C205.1,102.4 203.0,107.8 198.3,112.5 C181.9,128.9 168.3,122.5 157.7,114.1 C157.9,116.9 156.7,120.9 152.7,124.9 L141.0,136.5 C139.8,137.7 141.6,141.9 141.8,141.8 Z" fill="currentColor" class="octo-body"/></svg></a>
+<div class="wrap">
+  <header class="hero">
+    <div class="hero-main">
+      <div class="hero-icon" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="6" width="12" height="12" rx="2.5"/>
+          <path d="M9.5 9.5h5v5h-5z" opacity=".55"/>
+          <path d="M9 2.8v3.2M12 2.8v3.2M15 2.8v3.2M9 18v3.2M12 18v3.2M15 18v3.2M2.8 9h3.2M2.8 12h3.2M2.8 15h3.2M18 9h3.2M18 12h3.2M18 15h3.2"/>
+        </svg>
+      </div>
+      <div>
+        <div class="eyebrow"><span class="dot"></span>SINGLE FILE · OFFLINE · WEBUSB · WASM</div>
+        <h1>STM32 DfuSe 网页烧录器</h1>
+        <p class="sub">单文件离线版：固件解析、DfuSe 内存映射、扇区擦除规划、命令帧、状态判定与回读校验全部编译为 WebAssembly，并以内联 Base64 写在页面里。核心算法参考 <code>code4fukui/webdfu</code>，时序对齐已验证的 <code>winusb_flasher</code>。</p>
+      </div>
+    </div>
+    <div class="hero-badges">
+      <span id="browser-pill" class="pill pill-muted">检测浏览器…</span>
+      <span id="core-info" class="pill pill-muted">WASM 加载中…</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <div class="col">
+
+      <!-- 1. firmware -->
+      <section class="card">
+        <div class="card-head"><span class="num">1</span><h2>选择固件</h2><span class="hint">Intel HEX / raw BIN</span></div>
+        <div class="card-body">
+          <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="选择或拖入固件文件">
+            <input id="file-input" type="file" accept=".hex,.bin,.HEX,.BIN" hidden>
+            <div class="dz-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 16V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15.5v2.8A1.7 1.7 0 0 0 5.7 20h12.6a1.7 1.7 0 0 0 1.7-1.7v-2.8"/>
+              </svg>
+            </div>
+            <div class="dz-title">点击选择，或把 <code>.hex</code> / <code>.bin</code> 拖到这里</div>
+            <div class="dz-sub">完全离线解析：文件只进入本页 WASM，不会上传到任何服务器</div>
+          </div>
+
+          <div class="field-row">
+            <label for="base-input">BIN 起始地址</label>
+            <input id="base-input" type="text" value="0x08000000" spellcheck="false" autocomplete="off" aria-describedby="base-hint">
+            <span id="base-hint" class="hint">FULL.bin → 0x08000000；All-In-One_V5.bin → 0x08020000</span>
+          </div>
+          <div id="fw-alert" class="alert alert-error" hidden></div>
+
+          <div id="fw-empty" class="empty" style="margin-top:12px">尚未加载固件</div>
+          <div id="fw-info" hidden style="margin-top:12px">
+            <dl class="kv">
+              <dt>文件</dt><dd id="fw-name" class="plain"></dd>
+              <dt>格式</dt><dd id="fw-kind"></dd>
+              <dt>写入范围</dt><dd id="fw-range"></dd>
+              <dt>大小</dt><dd id="fw-size"></dd>
+              <dt>向量表</dt><dd id="fw-vector"></dd>
+              <dt>SHA-256</dt><dd id="fw-sha"></dd>
+            </dl>
+            <div id="fw-warn" class="alert alert-warn" hidden></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. device -->
+      <section class="card">
+        <div class="card-head"><span class="num">2</span><h2>连接设备与内存映射</h2><span class="hint">VID 0483 · PID DF11</span></div>
+        <div class="card-body">
+          <div class="dev-actions">
+            <button id="connect-btn" class="btn btn-primary" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/></svg>
+              连接 STM32 DFU 设备
+            </button>
+            <button id="disconnect-btn" class="btn btn-ghost" type="button" hidden>断开</button>
+          </div>
+          <p class="note">只匹配 STM32 ROM DFU（<code>0483:df11</code>）。Windows 需已绑定 WinUSB 驱动；浏览器需桌面版 Chromium（Chrome / Edge / Brave / Opera）。</p>
+
+          <div id="device-empty" class="empty" style="margin-top:12px">未连接设备</div>
+          <div id="device-info" class="device-info" hidden>
+            <dl class="dev-grid">
+              <dt>设备</dt><dd id="dev-name"></dd>
+              <dt>序列号</dt><dd id="dev-serial"></dd>
+              <dt>布局来源</dt><dd id="dev-map-source"></dd>
+            </dl>
+          </div>
+
+          <div class="subhead">DfuSe 内存映射</div>
+          <div id="mem-map"></div>
+        </div>
+      </section>
+
+      <!-- 3. flash -->
+      <section class="card">
+        <div class="card-head"><span class="num">3</span><h2>擦写计划与烧录</h2><span class="hint">2048 B / block</span></div>
+        <div class="card-body">
+          <div class="subhead" style="margin-top:0">擦写计划</div>
+          <div id="plan-box" class="plan-box"></div>
+
+          <div class="subhead">选项</div>
+          <div class="opt-grid">
+            <label class="check"><input type="checkbox" id="opt-verify" checked><span>回读校验（UPLOAD 逐字节比对）</span></label>
+            <label class="check"><input type="checkbox" id="opt-start" checked><span>烧录后启动固件</span></label>
+            <label class="check"><input type="checkbox" id="opt-eraseall"><span>整片擦除（MASS_ERASE）</span></label>
+            <label class="check"><input type="checkbox" id="opt-verbose"><span>详细日志（每次 GETSTATUS）</span></label>
+          </div>
+
+          <div class="flash-row">
+            <button id="flash-btn" class="btn btn-flash" type="button" disabled>开始烧录</button>
+            <div class="progress-wrap">
+              <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div id="progress-fill"></div></div>
+              <div class="progress-meta">
+                <span id="progress-text">等待开始</span>
+                <span id="state-pill" class="pill pill-muted">待命</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- log -->
+    <aside class="col">
+      <section class="card">
+        <div class="card-head">
+          <span class="num">LOG</span><h2>运行日志</h2>
+          <div class="log-tools">
+            <button id="selftest-btn" class="btn btn-mini" type="button">WASM 自检</button>
+            <button id="log-clear" class="btn btn-mini" type="button">清空</button>
+          </div>
+        </div>
+        <div class="card-body log-body">
+          <div id="log" class="log" aria-live="polite"></div>
+          <div id="log-empty" class="log-empty">等待操作… 点击「WASM 自检」可在不接设备的情况下验证核心逻辑。</div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    <span>协议参考 <code>code4fukui/webdfu</code> · 时序参考 <code>winusb_flasher.c</code> · 无外部请求，可断网使用</span>
+    <span>若 WebUSB 不可用：用 <code>python -m http.server 8000</code> 后打开 <code>http://localhost:8000/web_flasher.html</code></span>
+  </footer>
+</div>
+
+<!-- =====================================================================
+     core.c compiled to wasm32-freestanding by zig cc, base64-inlined.
+     Zero imports, zero external files.  See web_flasher/core.c.
+     ===================================================================== -->
+<script id="wasm-b64" type="application/octet-stream">AGFzbQEAAAABIAZgA39/fwF/YAABf2ACf38Bf2ABfwBgAX8Bf2ACf38AAykoAAABAQEBAQEBAQEBAQIDBAMEAAEBBAQEBAEFAQQBBAQEAQQEAQECAgQFAXABAQEFAwEAQAYJAX8BQYCAwAALB8MEIwZtZW1vcnkCAA1nZXRfZXJyb3JfcHRyAAINZ2V0X2Vycm9yX2xlbgADDWdldF9pbnB1dF9wdHIABA1nZXRfaW5wdXRfY2FwAAUMZ2V0X3RleHRfcHRyAAYMZ2V0X3RleHRfY2FwAAcNZ2V0X2ltYWdlX3B0cgAIDmdldF9pbWFnZV9iYXNlAAkOZ2V0X2ltYWdlX3NpemUACgpnZXRfaW9fcHRyAAsKZ2V0X2lvX2NhcAAMCGxvYWRfYmluAA0IbG9hZF9oZXgADw5zZXRfbWVtb3J5X21hcAARDHVzZV9mNDExX21hcAATEWdldF9zZWdtZW50X2NvdW50ABQRZ2V0X3NlZ21lbnRfc3RhcnQAFQ9nZXRfc2VnbWVudF9lbmQAFhdnZXRfc2VnbWVudF9zZWN0b3Jfc2l6ZQAXEWdldF9zZWdtZW50X2ZsYWdzABgQYnVpbGRfZXJhc2VfcGxhbgAZD2dldF9lcmFzZV9jb3VudAAbDmdldF9lcmFzZV9hZGRyABwPZ2V0X2Jsb2NrX2NvdW50AB0OZ2V0X2Jsb2NrX2FkZHIAHg1nZXRfYmxvY2tfbGVuAB8NZ2V0X2Jsb2NrX3B0cgAgC2dldF9jbWRfcHRyACEPY21kX3NldF9hZGRyZXNzACIQY21kX2VyYXNlX3NlY3RvcgAjDmNtZF9lcmFzZV9tYXNzACQQY21kX2dldF9jb21tYW5kcwAlD3N0YXR1c19jbGFzc2lmeQAmDHZlcmlmeV9ibG9jawAnCt0yKCwBAX8CQCACRQ0AIAAhAwNAIAMgAToAACADQQFqIQMgAkF/aiICDQALCyAACzYBAX8CQCACRQ0AIAAhAwNAIAMgAS0AADoAACABQQFqIQEgA0EBaiEDIAJBf2oiAg0ACwsgAAsIAEGgjcCAAAsLAEEAKAKgj8CAAAsIAEGwj8CAAAsHAEGAgIABCwgAQbCPwIEACwUAQYAICzYBAX9BwJfAgQBBACgCtJfAgQAiAEHAl8DBf2ogAEGAgIDAAEkbQcCXwIEAQQAoArCXwIEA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aXJtd2FyZSBpcyBlbXB0eQBIRVggaXMgZW1wdHkAQklOIGlzIGVtcHR5ACAweABEZnVTZSBtZW1vcnkgZGVzY3JpcHRvcjogYWRkcmVzcyBvdmVyZmxvdwBEZnVTZSBtZW1vcnkgZGVzY3JpcHRvcjogc2VjdG9yIHNpemUgb3ZlcmZsb3cAaW1hZ2UgcmFuZ2Ugb3ZlcmZsb3cARGZ1U2UgbWVtb3J5IGRlc2NyaXB0b3I6IGJhZCBzZWN0b3IgY291bnQAOiBiYWQgaGV4IGRpZ2l0IGluIGJ5dGUgY291bnQARGZ1U2UgbWVtb3J5IGRlc2NyaXB0b3I6IG1pc3NpbmcgdW5pdAA6IGJhZCBoZXggZGlnaXQARGZ1U2UgbWVtb3J5IGRlc2NyaXB0b3I6IHRvbyBtYW55IHNlZ21lbnRzAERmdVNlIG1lbW9yeSBkZXNjcmlwdG9yOiBubyBzZWdtZW50cwBEZnVTZSBtZW1vcnkgZGVzY3JpcHRvcjogYmFkIGJhc2UgYWRkcmVzcwBlcmFzZSBwbGFuIGhhcyB0b28gbWFueSBzZWN0b3JzAEhFWCBjb250YWlucyBubyByZWNvcmRzAEhFWCBjb250YWlucyBubyBkYXRhIHJlY29yZHMASEVYIGlzIGxhcmdlciB0aGFuIHRoZSAyIE1pQiBwYXJzZXIgYnVmZmVyADogdHJhaWxpbmcgZ2FyYmFnZSBhZnRlciBjaGVja3N1bQA6IGRhdGEgYWRkcmVzcyBvdXRzaWRlIFNUTTMyIGludGVybmFsIGZsYXNoAEJJTiBpcyBsYXJnZXIgdGhhbiA1MTIgS2lCIGZsYXNoAEJJTiBydW5zIHBhc3QgdGhlIGVuZCBvZiA1MTIgS2lCIGZsYXNoADogY2hlY2tzdW0gbWlzbWF0Y2gAbWVtb3J5IGRlc2NyaXB0b3IgaXMgZW1wdHkgb3IgdG9vIGxvbmcARGZ1U2UgbWVtb3J5IGRlc2NyaXB0b3I6IHplcm8gc2VjdG9yIHNpemUARGZ1U2UgbWVtb3J5IGRlc2NyaXB0b3I6IGJhZCBzZWN0b3Igc2l6ZQBubyBEZnVTZSBtZW1vcnkgbWFwIGF2YWlsYWJsZQA6IGJhZCBzdGFydCBhZGRyZXNzIHJlY29yZAA6IGJhZCBleHRlbmRlZCBzZWdtZW50IGFkZHJlc3MgcmVjb3JkADogYmFkIGV4dGVuZGVkIGxpbmVhciBhZGRyZXNzIHJlY29yZAA6IHRydW5jYXRlZCByZWNvcmQAbm8gZmlybXdhcmUgaW1hZ2UgbG9hZGVkAGRvd25sb2FkIGJsb2NrIGlzIGluIG5vbi13cml0YWJsZSBtZW1vcnk6AGRvd25sb2FkIGJsb2NrIGlzIG91dHNpZGUgdGhlIERmdVNlIG1lbW9yeSBtYXA6AGZpcm13YXJlIGJhc2UgaXMgb3V0c2lkZSB0aGUgRGZ1U2UgbWVtb3J5IG1hcDoAZmlybXdhcmUgcmFuZ2UgaXMgb3V0c2lkZSB0aGUgRGZ1U2UgbWVtb3J5IG1hcDoAMABEZnVTZSBtZW1vcnkgZGVzY3JpcHRvcjogYmFkIHByb3BlcnRpZXMgKGV4cGVjdGVkIGEuLmcpAERmdVNlIG1lbW9yeSBkZXNjcmlwdG9yOiBiYWQgdW5pdCAoZXhwZWN0ZWQgQi9LL00pAEJJTiBiYXNlIGFkZHJlc3MgaXMgb3V0c2lkZSBTVE0zMiBpbnRlcm5hbCBmbGFzaCAoMHgwODAwMDAwMC4uMHgwODA3RkZGRikASEVYIGhhcyBubyBlbmQtb2YtZmlsZSByZWNvcmQgKDowMDAwMDAwMUZGKQBub3QgYSBEZnVTZSBtZW1vcnkgZGVzY3JpcHRvciAobWlzc2luZyAnQCcpAG5vdCBhIERmdVNlIG1lbW9yeSBkZXNjcmlwdG9yIChtaXNzaW5nICcvJykAOiBtaXNzaW5nICc6JwBEZnVTZSBtZW1vcnkgZGVzY3JpcHRvcjogbWlzc2luZyAnKicAOiB1bnN1cHBvcnRlZCByZWNvcmQgdHlwZSAASEVYIGxpbmUgAAAAAAAAAAAAAAAAAAAACABAAAAAQAAIAEAAAACAAAgAQAAAAMAACABAAAAAAAEIAAABAAAAAggAAAIAAAAECAAAAgAAAAYIAAACADAxMjM0NTY3ODlBQkNERUYAAAAAAAEBAAAA</script>
+
+<script>
+'use strict';
+
+/* =====================================================================
+ * Single-file offline STM32 DfuSe WebUSB flasher - page core
+ *   - loads the inline base64 wasm (core.c) and exposes W
+ *   - firmware loading / Intel HEX / raw BIN via wasm
+ *   - DfuSe memory map + erase/write plan rendering
+ *   - no USB calls here (see app_flash.js)
+ * ===================================================================== */
+
+const $ = (sel) => document.querySelector(sel);
+const EMPTY = new Uint8Array(0);
+
+const STATE_NAMES = {
+  0: 'appIDLE', 1: 'appDETACH', 2: 'dfuIDLE', 3: 'dfuDOWNLOAD_SYNC', 4: 'dfuDNBUSY',
+  5: 'dfuDOWNLOAD_IDLE', 6: 'dfuMANIFEST_SYNC', 7: 'dfuMANIFEST',
+  8: 'dfuMANIFEST_WAIT_RESET', 9: 'dfuUPLOAD_IDLE', 10: 'dfuERROR',
+};
+const stateName = (s) => STATE_NAMES[s] || ('state' + s);
+const hex8 = (n) => (n >>> 0).toString(16).toUpperCase().padStart(8, '0');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const APP = {
+  firmware: null,   // { name, kind, base, size, sp, reset, vecOk, sha }
+  file: null,       // { name, bytes: Uint8Array } last picked file
+  map: null,        // { desc, source, fallback, segments: [{start,end,sector,flags}] }
+  plan: null,       // { erases:[], blocks, lastLen, size }
+  planError: null,
+  device: null,
+  ifaceNumber: 0,
+  connected: false,
+  connectedAt: 0,
+  busy: false,
+};
+
+let WASM_BYTES = null;
+let W = null;
+
+function mem() { return new Uint8Array(W.memory.buffer); }
+
+function wasmErr() {
+  const p = W.get_error_ptr() >>> 0;
+  const n = W.get_error_len() >>> 0;
+  return new TextDecoder().decode(mem().subarray(p, p + n)) || 'unknown wasm error';
+}
+
+/* ------------------------------ logging ------------------------------ */
+
+function log(msg, kind = 'info') {
+  const box = $('#log');
+  if (!box) return;
+  const empty = $('#log-empty');
+  if (empty) empty.hidden = true;
+  const d = new Date();
+  const ts = d.toLocaleTimeString('zh-CN', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+  const line = document.createElement('div');
+  line.className = 'log-line ' + kind;
+  const t = document.createElement('span');
+  t.className = 'ts';
+  t.textContent = ts;
+  const m = document.createElement('span');
+  m.className = 'msg';
+  m.textContent = msg;
+  line.append(t, m);
+  box.appendChild(line);
+  while (box.childElementCount > 3000) box.removeChild(box.firstElementChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+function clearLog() {
+  const box = $('#log');
+  if (box) box.replaceChildren();
+  const empty = $('#log-empty');
+  if (empty) empty.hidden = false;
+}
+
+function setProgress(frac, text) {
+  const f = Math.max(0, Math.min(1, frac));
+  const fill = $('#progress-fill');
+  if (fill) fill.style.width = (f * 100).toFixed(1) + '%';
+  if (text !== undefined) {
+    const el = $('#progress-text');
+    if (el) el.textContent = text;
+  }
+}
+
+function setStatePill(text, cls = 'pill-muted') {
+  const el = $('#state-pill');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'pill ' + cls;
+}
+
+function showFwAlert(msg) {
+  const el = $('#fw-alert');
+  if (!el) return;
+  if (!msg) { el.hidden = true; el.textContent = ''; return; }
+  el.textContent = msg;
+  el.hidden = false;
+}
+
+/* --------------------------- wasm bootstrap --------------------------- */
+
+function parseBase(text) {
+  let s = String(text || '').trim().replace(/[_\s]/g, '');
+  if (!s) return null;
+  let v;
+  if (/^0x[0-9a-f]+$/i.test(s)) v = parseInt(s.slice(2), 16);
+  else if (/^[0-9a-f]{8}$/i.test(s)) v = parseInt(s, 16);
+  else if (/^\d+$/.test(s)) v = parseInt(s, 10);
+  else if (/^[0-9a-f]{1,8}$/i.test(s)) v = parseInt(s, 16);
+  else return null;
+  if (!Number.isFinite(v) || v < 0 || v > 0xFFFFFFFF) return null;
+  return v >>> 0;
+}
+
+function readSegments() {
+  const n = W.get_segment_count() >>> 0;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    out.push({
+      start: W.get_segment_start(i) >>> 0,
+      end: W.get_segment_end(i) >>> 0,
+      sector: W.get_segment_sector_size(i) >>> 0,
+      flags: W.get_segment_flags(i) >>> 0,
+    });
+  }
+  return out;
+}
+
+const F411_DESC = '@Internal Flash   /0x08000000/04*016Kg,01*064Kg,03*128Kg';
+
+function applyFallbackMap() {
+  const enc = new TextEncoder().encode(F411_DESC);
+  mem().set(enc, W.get_text_ptr() >>> 0);
+  let segs;
+  if (W.set_memory_map(enc.length) === 0) {
+    segs = readSegments();
+  } else {
+    W.use_f411_map();
+    segs = readSegments();
+  }
+  APP.map = {
+    desc: F411_DESC,
+    source: 'STM32F411 默认扇区表（设备未提供描述符）',
+    fallback: true,
+    segments: segs,
+  };
+}
+
+/* Try a DfuSe descriptor string; accept only maps containing internal flash. */
+function applyMapDesc(desc) {
+  if (!desc || !desc.startsWith('@')) return false;
+  const enc = new TextEncoder().encode(desc);
+  if (!enc.length || enc.length >= (W.get_text_cap() >>> 0)) return false;
+  mem().set(enc, W.get_text_ptr() >>> 0);
+  if (W.set_memory_map(enc.length) !== 0) return false;
+  const segs = readSegments();
+  if (!segs.some((s) => s.start <= 0x08000000 && 0x08000000 < s.end)) return false;
+  APP.map = { desc, source: '设备 DfuSe 描述符（alternate setting name）', fallback: false, segments: segs };
+  return true;
+}
+
+async function initWasm() {
+  const b64 = ($('#wasm-b64').textContent || '').replace(/\s+/g, '');
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  WASM_BYTES = bytes;
+  const mod = await WebAssembly.compile(bytes);
+  const inst = await WebAssembly.instantiate(mod, {});
+  W = inst.exports;
+  for (const name of ['load_hex', 'load_bin', 'build_erase_plan', 'status_classify', 'verify_block', 'get_image_ptr']) {
+    if (typeof W[name] !== 'function') throw new Error('WASM export missing: ' + name);
+  }
+  applyFallbackMap();
+  const imports = WebAssembly.Module.imports(mod).length;
+  const exportsN = WebAssembly.Module.exports(mod).length;
+  const badge = $('#core-info');
+  badge.textContent = `WASM ${bytes.length} B · ${exportsN} exports · ${imports} imports`;
+  badge.className = 'pill ' + (imports === 0 ? 'pill-ok' : 'pill-warn');
+  renderMemMap();
+  renderFirmware();
+  rebuildPlan();
+}
+
+/* --------------------------- firmware load --------------------------- */
+
+async function handleFile(file) {
+  if (!file || APP.busy) return;
+  try {
+    const buf = await file.arrayBuffer();
+    APP.file = { name: file.name, bytes: new Uint8Array(buf) };
+    await parseFirmware();
+  } catch (err) {
+    showFwAlert('读取文件失败: ' + (err && err.message ? err.message : err));
+    log('读取文件失败: ' + (err && err.message ? err.message : err), 'error');
+  }
+}
+
+async function parseFirmware() {
+  if (!W || !APP.file) return;
+  const { name, bytes } = APP.file;
+  showFwAlert('');
+  const fail = (msg) => {
+    APP.firmware = null;
+    APP.plan = null;
+    APP.planError = null;
+    showFwAlert(msg);
+    log(`固件解析失败 (${name}): ${msg}`, 'error');
+    renderFirmware();
+    renderPlan();
+    updateControls();
+  };
+
+  if (!bytes.length) return fail('文件为空');
+  if (bytes.length > (W.get_input_cap() >>> 0)) {
+    return fail(`文件 ${bytes.length} 字节，超过解析缓冲区上限 ${W.get_input_cap()} 字节`);
+  }
+  if (/\.dfu$/i.test(name)) return fail('不支持 .dfu 容器；请使用 .hex，或带正确起始地址的 raw .bin');
+
+  let lead = 0;
+  for (let i = 0; i < Math.min(bytes.length, 64); i++) {
+    const c = bytes[i];
+    if (c !== 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) { lead = c; break; }
+  }
+  const isHex = /\.hex$/i.test(name) || lead === 0x3a; // ':'
+
+  const inPtr = W.get_input_ptr() >>> 0;
+  mem().set(bytes, inPtr);
+
+  let rc;
+  if (isHex) {
+    rc = W.load_hex(bytes.length);
+  } else {
+    const base = parseBase($('#base-input').value);
+    if (base === null) return fail('BIN 起始地址无效；示例 0x08000000（FULL.bin）或 0x08020000（All-In-One_V5.bin）');
+    rc = W.load_bin(bytes.length, base);
+  }
+  if (rc !== 0) return fail('解析失败: ' + wasmErr());
+
+  const base = W.get_image_base() >>> 0;
+  const size = W.get_image_size() >>> 0;
+  const ptr = W.get_image_ptr() >>> 0;
+  const image = mem().slice(ptr, ptr + size);
+  const dv = new DataView(image.buffer, image.byteOffset, image.byteLength);
+  const sp = size >= 4 ? dv.getUint32(0, true) : 0;
+  const reset = size >= 8 ? dv.getUint32(4, true) : 0;
+  const vecOk = size >= 8 &&
+    sp >= 0x20000000 && sp <= 0x20020000 &&
+    (reset & 1) === 1 && reset >= base && reset < base + size;
+
+  let sha = '';
+  try {
+    if (window.crypto && crypto.subtle) {
+      const digest = await crypto.subtle.digest('SHA-256', image);
+      sha = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (_) { /* non-secure context or unsupported */ }
+
+  APP.firmware = { name, kind: isHex ? 'Intel HEX' : 'Raw BIN', base, size, sp, reset, vecOk, sha };
+  APP.plan = null;
+  APP.planError = null;
+  log(`已加载 ${name}：${isHex ? 'Intel HEX' : 'Raw BIN'} → 0x${hex8(base)}..0x${hex8(base + size - 1)}，${size} 字节`, 'ok');
+  if (!vecOk) log('警告：向量表看起来不像有效的 STM32 固件（SP 或 Reset 不在预期范围）。', 'warn');
+
+  rebuildPlan();
+  renderFirmware();
+}
+
+/* ------------------------------ planning ------------------------------ */
+
+function rebuildPlan() {
+  APP.plan = null;
+  APP.planError = null;
+  if (APP.firmware) {
+    if (!APP.map) applyFallbackMap();
+    if (W.build_erase_plan() !== 0) {
+      APP.planError = wasmErr();
+      log('擦写规划失败: ' + APP.planError, 'error');
+    } else {
+      const n = W.get_erase_count() >>> 0;
+      const erases = [];
+      for (let i = 0; i < n; i++) erases.push(W.get_erase_addr(i) >>> 0);
+      const blocks = W.get_block_count() >>> 0;
+      APP.plan = { erases, blocks, lastLen: W.get_block_len(blocks - 1) >>> 0, size: W.get_image_size() >>> 0 };
+    }
+  }
+  renderPlan();
+  updateControls();
+}
+
+/* ------------------------------ rendering ------------------------------ */
+
+function renderFirmware() {
+  const fw = APP.firmware;
+  $('#fw-empty').hidden = !!fw;
+  $('#fw-info').hidden = !fw;
+  $('#base-input').disabled = APP.busy || !!(fw && fw.kind === 'Intel HEX');
+  if (!fw) return;
+
+  $('#fw-name').textContent = fw.name;
+  $('#fw-kind').textContent = fw.kind;
+  $('#fw-range').textContent = `0x${hex8(fw.base)} – 0x${hex8(fw.base + fw.size - 1)}`;
+  $('#fw-size').textContent = `${fw.size} 字节 (0x${(fw.size >>> 0).toString(16).toUpperCase()})`;
+  const vec = $('#fw-vector');
+  vec.textContent = `SP=0x${hex8(fw.sp)}  Reset=0x${hex8(fw.reset)}`;
+  const badge = document.createElement('span');
+  badge.className = 'badge ' + (fw.vecOk ? 'badge-ok' : 'badge-warn');
+  badge.textContent = fw.vecOk ? '向量表正常' : '向量表异常';
+  vec.appendChild(badge);
+  $('#fw-sha').textContent = fw.sha || '—（需要 HTTPS 或 localhost 安全上下文）';
+
+  const warn = $('#fw-warn');
+  if (fw.vecOk) { warn.hidden = true; warn.textContent = ''; }
+  else {
+    warn.hidden = false;
+    warn.textContent = fw.size < 8
+      ? '文件小于 8 字节，无法读取中断向量表；请确认选择的是完整固件。'
+      : '向量表检查未通过：SP 应在 0x20000000–0x20020000，Reset 应为范围内且 Thumb 位为 1 的地址。仍可继续烧录，但请确认固件与设备匹配。';
+  }
+}
+
+function renderMemMap() {
+  const root = $('#mem-map');
+  if (!root) return;
+  root.replaceChildren();
+  if (!APP.map) {
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = '尚未加载内存映射';
+    root.appendChild(d);
+    return;
+  }
+  const meta = document.createElement('div');
+  meta.className = 'map-meta';
+  meta.textContent = '来源：' + APP.map.source;
+  root.appendChild(meta);
+  const desc = document.createElement('code');
+  desc.className = 'map-desc';
+  desc.textContent = APP.map.desc;
+  root.appendChild(desc);
+
+  const tbl = document.createElement('table');
+  tbl.className = 'tbl';
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['地址范围', '扇区大小', '数量', '属性']) {
+    const th = document.createElement('th');
+    th.textContent = h;
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  tbl.appendChild(thead);
+  const tb = document.createElement('tbody');
+  for (const s of APP.map.segments) {
+    const tr = document.createElement('tr');
+    const props = (s.flags & 1 ? 'R' : '-') + (s.flags & 2 ? 'E' : '-') + (s.flags & 4 ? 'W' : '-');
+    const sizeTxt = s.sector >= 0x10000 && s.sector % 1024 === 0 ? `${s.sector / 1024} KiB` : `${s.sector} B`;
+    const cells = [
+      `0x${hex8(s.start)} – 0x${hex8(s.end - 1)}`,
+      sizeTxt,
+      String(Math.round((s.end - s.start) / s.sector)),
+      props,
+    ];
+    for (const c of cells) {
+      const td = document.createElement('td');
+      td.textContent = c;
+      tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  }
+  tbl.appendChild(tb);
+  root.appendChild(tbl);
+}
+
+function renderPlan() {
+  const box = $('#plan-box');
+  if (!box) return;
+  box.replaceChildren();
+  if (!APP.firmware) {
+    const d = document.createElement('div');
+    d.className = 'muted';
+    d.textContent = '加载固件后显示擦除与写入计划。';
+    box.appendChild(d);
+    return;
+  }
+  if (APP.planError) {
+    const d = document.createElement('div');
+    d.className = 'alert alert-error';
+    d.style.marginTop = '0';
+    d.textContent = '规划失败: ' + APP.planError;
+    box.appendChild(d);
+    return;
+  }
+  const p = APP.plan;
+  if (!p) return;
+  const eraseAll = $('#opt-eraseall') && $('#opt-eraseall').checked;
+
+  const sum = document.createElement('div');
+  sum.className = 'plan-summary';
+  if (eraseAll) {
+    sum.innerHTML = `整片擦除：<b>MASS_ERASE</b>（命令 <b>41</b>） · 写入 <b>${p.blocks}</b> 块 × 2048 B（末块 ${p.lastLen} B） · 校验 <b>${p.blocks}</b> 块`;
+  } else {
+    sum.innerHTML = `擦除 <b>${p.erases.length}</b> 个扇区 · 写入 <b>${p.blocks}</b> 块 × 2048 B（末块 ${p.lastLen} B） · 回读 <b>${p.blocks}</b> 块`;
+  }
+  box.appendChild(sum);
+
+  const chips = document.createElement('div');
+  chips.className = 'chips';
+  for (const a of p.erases) {
+    const c = document.createElement('span');
+    c.className = 'chip' + (eraseAll ? ' muted' : '');
+    c.textContent = '0x' + hex8(a);
+    chips.appendChild(c);
+  }
+  box.appendChild(chips);
+
+  if (eraseAll) {
+    const note = document.createElement('div');
+    note.className = 'plan-note';
+    note.textContent = '整片擦除已启用：将发送单字节 41 命令，上面列出的扇区不会被逐个擦除。';
+    box.appendChild(note);
+  } else if (p.erases.length > 1) {
+    const note = document.createElement('div');
+    note.className = 'plan-note';
+    note.style.color = 'var(--muted)';
+    note.textContent = '擦除范围按 DfuSe 内存映射的扇区边界对齐（与 code4fukui/webdfu 的 erase() 一致）。';
+    box.appendChild(note);
+  }
+}
+
+function renderDevice() {
+  $('#device-empty').hidden = APP.connected;
+  $('#device-info').hidden = !APP.connected;
+  if (APP.connected && APP.device) {
+    const d = APP.device;
+    $('#dev-name').textContent = `${d.productName || 'STM32 DFU'} · ${d.vendorId.toString(16).padStart(4, '0')}:${d.productId.toString(16).padStart(4, '0')}`;
+    $('#dev-serial').textContent = d.serialNumber || '—';
+    $('#dev-map-source').textContent = APP.map ? APP.map.source : '—';
+  }
+  renderMemMap();
+}
+
+function updateControls() {
+  const busy = APP.busy;
+  const fw = APP.firmware;
+  const hexLoaded = !!(fw && fw.kind === 'Intel HEX');
+  $('#file-input').disabled = busy;
+  $('#base-input').disabled = busy || hexLoaded;
+  $('#dropzone').classList.toggle('disabled', busy);
+  $('#connect-btn').disabled = busy || APP.connected;
+  $('#disconnect-btn').disabled = busy;
+  $('#disconnect-btn').hidden = !APP.connected;
+  $('#selftest-btn').disabled = busy;
+  for (const id of ['#opt-verify', '#opt-start', '#opt-eraseall', '#opt-verbose']) {
+    const el = $(id);
+    if (el) el.disabled = busy;
+  }
+  $('#flash-btn').disabled = busy || !fw || !APP.connected || !APP.plan || !!APP.planError;
+}
+
+/* ------------------------------ WASM self test ------------------------------ */
+
+function ihexRecord(type, addr, data) {
+  const bytes = [data.length, (addr >> 8) & 0xff, addr & 0xff, type, ...data];
+  let sum = 0;
+  for (const b of bytes) sum = (sum + b) & 0xff;
+  bytes.push(((0x100 - sum) & 0xff));
+  return ':' + bytes.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join('') + '\r\n';
+}
+
+async function runSelfTest() {
+  if (APP.busy) return;
+  log('WASM 核心自检开始（独立实例，不影响当前固件/设备状态）', 'step');
+  try {
+    const { instance } = await WebAssembly.instantiate(WASM_BYTES, {});
+    const w = instance.exports;
+    const m = () => new Uint8Array(w.memory.buffer);
+    const textDec = new TextDecoder();
+    const wErr = () => textDec.decode(m().subarray(w.get_error_ptr(), w.get_error_ptr() + w.get_error_len()));
+    let pass = 0;
+    let total = 0;
+    const ok = (cond, label, detail) => {
+      total++;
+      if (cond) { pass++; return; }
+      log('  ✗ ' + label + (detail ? ' — ' + detail : ''), 'error');
+    };
+
+    const desc = '@Internal Flash   /0x08000000/04*016Kg,01*064Kg,03*128Kg';
+    const enc = new TextEncoder().encode(desc);
+    m().set(enc, w.get_text_ptr());
+    ok(w.set_memory_map(enc.length) === 0 && w.get_segment_count() === 3, '解析 DfuSe 描述符', wErr());
+    ok(w.get_segment_sector_size(0) === 0x4000 && w.get_segment_sector_size(1) === 0x10000 && w.get_segment_sector_size(2) === 0x20000 &&
+       w.get_segment_start(2) === 0x08020000 && w.get_segment_end(2) === 0x08080000, '扇区布局 16K/64K/128K');
+
+    const payload = [];
+    for (let i = 0; i < 64; i++) payload.push((i * 7 + 3) & 0xff);
+    const hex = ihexRecord(4, 0, [0x08, 0x02]) + ihexRecord(0, 0, payload) + ihexRecord(1, 0, []);
+    const hb = new TextEncoder().encode(hex);
+    m().set(hb, w.get_input_ptr());
+    ok(w.load_hex(hb.length) === 0 && w.get_image_base() === 0x08020000 && w.get_image_size() === 64, '解析 Intel HEX', wErr());
+    ok(w.build_erase_plan() === 0 && w.get_erase_count() === 1 && w.get_erase_addr(0) === 0x08020000 && w.get_block_count() === 1, '扇区擦除计划', wErr());
+    ok(w.get_block_addr(0) === 0x08020000 && w.get_block_len(0) === 64, '写入块规划');
+
+    const cp = w.get_cmd_ptr() >>> 0;
+    ok(w.cmd_set_address(0x08020000) === 5 && [0x21, 0, 0, 2, 8].every((b, i) => m()[cp + i] === b), 'SET_ADDRESS 命令帧');
+    ok(w.cmd_erase_sector(0x08010000) === 5 && [0x41, 0, 0, 1, 8].every((b, i) => m()[cp + i] === b), 'ERASE_SECTOR 命令帧');
+    ok(w.cmd_erase_mass() === 1 && m()[cp] === 0x41, 'MASS_ERASE 命令帧');
+
+    const ptr = w.get_image_ptr() >>> 0;
+    const io = w.get_io_ptr() >>> 0;
+    m().set(m().slice(ptr, ptr + 64), io);
+    ok(w.verify_block(0, 64) === 0, '回读校验：一致');
+    m()[io + 5] ^= 0xff;
+    ok(w.verify_block(0, 64) === 6, '回读校验：检测出第 6 字节不一致');
+    ok(w.verify_block(0, 63) === -1, '回读校验：拒绝短读');
+    ok(w.status_classify(0, 2) === 0 && w.status_classify(0, 5) === 0 && w.status_classify(0, 6) === 0 && w.status_classify(0, 7) === 0 &&
+       w.status_classify(0, 4) === 1 && w.status_classify(1, 2) === 2 && w.status_classify(0, 10) === 2, 'GETSTATUS 状态分类');
+
+    ok(w.load_bin(4, 0x0807FFFE) !== 0, '越界 BIN 被拒绝', wErr());
+    ok(w.use_f411_map() === 0 && w.get_segment_count() === 8, 'F411 备用扇区表');
+
+    if (pass === total) log(`WASM 核心自检通过 (${pass}/${total})`, 'ok');
+    else log(`WASM 核心自检失败 (${pass}/${total})`, 'error');
+  } catch (err) {
+    log('WASM 自检异常: ' + (err && err.message ? err.message : err), 'error');
+  }
+}
+</script>
+<script>
+'use strict';
+
+/* =====================================================================
+ * WebUSB transport + DfuSe flashing sequence
+ *
+ * Sequence (aligned with winusb_flasher.c and code4fukui/webdfu):
+ *   ensureIdle (GETSTATUS / CLRSTATUS / ABORT)
+ *   -> erase sectors from the wasm plan (or MASS_ERASE)
+ *   -> for each <=2048-byte block: SET_ADDRESS, DNLOAD wValue=2, poll
+ *   -> optional verify: ensureIdle, SET_ADDRESS base, ABORT, GETSTATUS,
+ *      UPLOAD wValue=2.. and byte-exact compare in wasm
+ *   -> optional start: ensureIdle, SET_ADDRESS base, zero-length DNLOAD
+ *      wValue=0, one GETSTATUS
+ *
+ * WebUSB control requests use bmRequestType 0x21 (class/interface OUT)
+ * and 0xA1 (class/interface IN), as decoded from WebUSB's requestType
+ * "class" + recipient "interface".
+ * ===================================================================== */
+
+function verboseEnabled() {
+  const el = $('#opt-verbose');
+  return !!(el && el.checked);
+}
+
+function updateBrowserPill() {
+  const el = $('#browser-pill');
+  if (!el) return;
+  if (location.protocol === 'file:') {
+    el.textContent = '请用 http://localhost 打开（当前 file://）';
+    el.className = 'pill pill-err';
+    return;
+  }
+  if (!window.isSecureContext) {
+    el.textContent = '需要 HTTPS 或 localhost';
+    el.className = 'pill pill-err';
+    return;
+  }
+  if (navigator.usb) {
+    el.textContent = 'WebUSB 可用';
+    el.className = 'pill pill-ok';
+  } else {
+    el.textContent = 'WebUSB 不可用 · 需桌面 Chromium';
+    el.className = 'pill pill-err';
+  }
+}
+
+async function connectDevice() {
+  if (APP.busy) return;
+  if (!navigator.usb) {
+    log('当前环境没有 WebUSB：请使用桌面版 Chrome / Edge / Brave / Opera，并通过 HTTPS 或 http://localhost 打开页面。', 'error');
+    return;
+  }
+  let device = null;
+  try {
+    log('请在弹出的浏览器设备列表中选择 STM32 BOOTLOADER (VID 0483 / PID DF11)...', 'info');
+    device = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x0483, productId: 0xdf11 }] });
+    await openDevice(device);
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    if (err && err.name === 'NotFoundError') {
+      log('未选择设备（已取消，或没有匹配 0483:df11 的设备）。', 'warn');
+    } else {
+      log('连接失败: ' + msg, 'error');
+      if (/claim|access|denied|security|not allowed|busy/i.test(msg + ' ' + (err && err.name || ''))) {
+        log('提示：请关闭 dfu-util / STM32CubeProgrammer 等占用设备的程序；Windows 需要把 0483:df11 绑定到 WinUSB 驱动（可用 Zadig 或已安装的 libwdi WinUSB）。', 'warn');
+      }
+    }
+    if (device) {
+      if (APP.device === device) {
+        APP.device = null;
+        APP.connected = false;
+        applyFallbackMap();
+        renderDevice();
+        rebuildPlan();
+      }
+      try { if (device.opened) await device.close(); } catch (_) { /* ignore */ }
+    }
+  }
+}
+
+async function openDevice(device) {
+  if (device.opened) { try { await device.close(); } catch (_) { /* ignore */ } }
+  log('正在打开 USB 设备…', 'info');
+  await device.open();
+  const cfgDesc = device.configuration
+    ? ('configuration=' + device.configuration.configurationValue + '，interfaces=' + device.configuration.interfaces.length)
+    : 'configuration=null';
+  log('设备已打开：' + cfgDesc, 'info');
+
+  let cfgValue = 1;
+  if (device.configuration) cfgValue = device.configuration.configurationValue;
+  else if (device.configurations && device.configurations.length) cfgValue = device.configurations[0].configurationValue;
+  if (!device.configuration || device.configuration.configurationValue !== cfgValue) {
+    log('选择 USB 配置 ' + cfgValue + '…', 'info');
+    await device.selectConfiguration(cfgValue);
+    log('USB 配置 ' + cfgValue + ' 已选中。', 'info');
+  }
+
+  const intf = device.configuration.interfaces.find((i) => i.interfaceNumber === 0) || device.configuration.interfaces[0];
+  const intfNum = intf.interfaceNumber;
+  log('认领接口 ' + intfNum + (intf.claimed ? '（已认领）…' : '…'), 'info');
+  if (!intf.claimed) await device.claimInterface(intfNum);
+  log('接口 ' + intfNum + ' 已认领。', 'ok');
+
+  // The verified winusb_flasher.c never sends SET_INTERFACE: it just claims the
+  // interface and talks to alternate 0, which is already active after
+  // configuration.  Sending selectAlternateInterface(0) is redundant here and
+  // on some STM32 ROM DFU + WinUSB setups it coincides with the device
+  // re-enumerating.  Only switch if the current alternate is explicitly != 0.
+  const intfNow = device.configuration.interfaces.find((i) => i.interfaceNumber === intfNum) || intf;
+  const curAlt = intfNow.alternate ? intfNow.alternate.alternateSetting : 0;
+  if (curAlt !== 0) {
+    try {
+      await device.selectAlternateInterface(intfNum, 0);
+      log('接口 ' + intfNum + ' 已从 alternate ' + curAlt + ' 切换到 alternate 0。', 'info');
+    } catch (err) {
+      log('selectAlternateInterface(0) 警告: ' + (err && err.message ? err.message : err), 'warn');
+    }
+  } else {
+    log('接口 ' + intfNum + ' 已处于 alternate 0，跳过 SET_INTERFACE。', 'info');
+  }
+
+  APP.device = device;
+  APP.ifaceNumber = intfNum;
+  APP.connected = true;
+
+  // Collect DfuSe memory map descriptors only from the WebUSB alternate
+  // interface names that the browser already parsed.  Do NOT manually probe
+  // string descriptors 1..12 with standard GET_DESCRIPTOR requests here:
+  // on STM32 ROM DFU + Chrome/Windows the alternate names often come back
+  // empty, an unsupported string index STALLs the control endpoint, and that
+  // sets the DFU state machine to dfuERROR (bStatus=0x0A, bState=10) - or can
+  // even coincide with the device re-enumerating.  The F411 fallback table
+  // matches the device exactly (4x16K + 1x64K + 3x128K) and is the same layout
+  // the verified winusb_flasher uses.
+  const candidates = [];
+  for (const alt of (intfNow.alternates || [])) {
+    if (alt.interfaceName && alt.interfaceName.startsWith('@')) candidates.push(alt.interfaceName);
+  }
+
+  let chosen = null;
+  for (const c of [...new Set(candidates)]) {
+    if (applyMapDesc(c)) { chosen = c; break; }
+  }
+  if (!chosen) {
+    applyFallbackMap();
+    log('WebUSB 未暴露 DfuSe 描述符（alternate 名称为空），使用 STM32F411 默认扇区表（4×16K + 1×64K + 3×128K，与 winusb_flasher 一致）。', 'info');
+  } else {
+    log('使用设备内存描述符: ' + chosen, 'info');
+  }
+
+  APP.connectedAt = Date.now();
+  log('已连接: ' + (device.productName || 'STM32 DFU') + ' · 0483:df11 · 序列号 ' + (device.serialNumber || '—'), 'ok');
+  renderDevice();
+  rebuildPlan();
+}
+
+async function disconnectDevice() {
+  if (APP.busy) return;
+  const d = APP.device;
+  APP.device = null;
+  APP.connected = false;
+  if (d) { try { await d.close(); } catch (_) { /* ignore */ } }
+  applyFallbackMap();
+  renderDevice();
+  rebuildPlan();
+  log('已断开设备，内存映射恢复为 STM32F411 默认表。', 'info');
+}
+
+function onUsbDisconnect(ev) {
+  if (!APP.device || ev.device !== APP.device) return;
+  APP.device = null;
+  APP.connected = false;
+  if (!APP.busy) {
+    const after = APP.connectedAt ? ('（连接后约 ' + Math.max(0, Date.now() - APP.connectedAt) + ' ms）') : '';
+    applyFallbackMap();
+    renderDevice();
+    rebuildPlan();
+    log('USB 设备已断开' + after + '，内存映射恢复为 STM32F411 默认表。', 'warn');
+  }
+  // While busy, the pending transfer will reject and flash()'s finally
+  // block refreshes the UI and restores the fallback map.
+}
+
+/* --------------------------- USB primitives --------------------------- */
+
+async function ctrlOut(request, value, data) {
+  if (!APP.device) throw new Error('USB 设备已断开');
+  const res = await APP.device.controlTransferOut({
+    requestType: 'class', recipient: 'interface', request, value, index: APP.ifaceNumber,
+  }, data);
+  if (res.status !== 'ok') throw new Error('controlTransferOut 状态 ' + res.status + ' (request=' + request + ', value=' + value + ')');
+  return res.bytesWritten;
+}
+
+async function ctrlIn(request, value, length) {
+  if (!APP.device) throw new Error('USB 设备已断开');
+  const res = await APP.device.controlTransferIn({
+    requestType: 'class', recipient: 'interface', request, value, index: APP.ifaceNumber,
+  }, length);
+  if (res.status !== 'ok' || !res.data) throw new Error('controlTransferIn 状态 ' + res.status + ' (request=' + request + ', value=' + value + ')');
+  return res.data;
+}
+
+const DFU_DNLOAD = 1;
+const DFU_UPLOAD = 2;
+const DFU_GETSTATUS = 3;
+const DFU_CLRSTATUS = 4;
+const DFU_ABORT = 6;
+
+async function getStatus() {
+  const dv = await ctrlIn(DFU_GETSTATUS, 0, 6);
+  if (dv.byteLength !== 6) throw new Error('GETSTATUS 返回 ' + dv.byteLength + ' 字节，预期 6');
+  return {
+    status: dv.getUint8(0),
+    pollTimeout: dv.getUint8(1) | (dv.getUint8(2) << 8) | (dv.getUint8(3) << 16),
+    state: dv.getUint8(4),
+    iString: dv.getUint8(5),
+  };
+}
+
+/* Mirror winusb_flasher ensure_idle(): 5 attempts of
+ * GETSTATUS -> CLRSTATUS on dfuERROR, ABORT otherwise, return on dfuIDLE. */
+async function ensureIdle() {
+  let last = null;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const st = await getStatus();
+    last = st;
+    if (verboseEnabled()) {
+      log('  ensure_idle[' + attempt + ']: state=' + st.state + ' (' + stateName(st.state) + ') status=' + st.status + ' timeout=' + st.pollTimeout + 'ms', 'cmd');
+    }
+    if (st.state === 10) {
+      await ctrlOut(DFU_CLRSTATUS, 0, EMPTY);
+      continue;
+    }
+    if (st.state === 2) return st;
+    await ctrlOut(DFU_ABORT, 0, EMPTY);
+  }
+  throw new Error('无法进入 dfuIDLE（最后 state=' + (last ? last.state : '?') + ' ' + stateName(last ? last.state : -1) + ', status=' + (last ? last.status : '?') + '）');
+}
+
+/* Poll GETSTATUS until wasm status_classify() says complete (0), throw on
+ * error (2), sleep max(bwPollTimeout, 1) ms while busy (1). */
+async function pollComplete(label, timeoutSec) {
+  const deadline = performance.now() + timeoutSec * 1000;
+  let polls = 0;
+  for (;;) {
+    const st = await getStatus();
+    polls++;
+    const cls = W.status_classify(st.status, st.state) >>> 0;
+    if (cls === 0) {
+      if (verboseEnabled()) log('  ' + label + ': 完成（' + polls + ' 次轮询, state=' + st.state + ' ' + stateName(st.state) + '）', 'cmd');
+      return st;
+    }
+    if (cls === 2) {
+      throw new Error(label + ': 设备错误 status=' + st.status + ' state=' + st.state + ' (' + stateName(st.state) + ')');
+    }
+    const now = performance.now();
+    if (now >= deadline) {
+      throw new Error(label + ': 超时（state=' + st.state + ' ' + stateName(st.state) + ', ' + polls + ' 次轮询）');
+    }
+    let wait = Math.max(st.pollTimeout || 0, 1);
+    wait = Math.min(wait, Math.max(1, deadline - now));
+    if (verboseEnabled()) log('  ' + label + ': busy state=' + st.state + '，等待 ' + wait + ' ms', 'cmd');
+    await sleep(wait);
+  }
+}
+
+/* Send a DfuSe special command (DNLOAD wValue=0) built by wasm, then poll. */
+async function specialCommand(label, buildFn, timeoutSec = 90) {
+  const len = buildFn() >>> 0;
+  const ptr = W.get_cmd_ptr() >>> 0;
+  const frame = mem().slice(ptr, ptr + len);
+  if (verboseEnabled()) {
+    log('→ ' + label + ': ' + Array.from(frame).map((b) => b.toString(16).padStart(2, '0')).join(' '), 'cmd');
+  }
+  await ctrlOut(DFU_DNLOAD, 0, frame);
+  await pollComplete(label, timeoutSec);
+}
+
+/* --------------------------- readback verification --------------------------- */
+
+async function verifyReadback(blockCount) {
+  const base = W.get_image_base() >>> 0;
+  log('回读校验: ensureIdle → SET_ADDRESS 0x' + hex8(base) + ' → ABORT', 'step');
+  await ensureIdle();
+  await specialCommand('SET_ADDRESS 0x' + hex8(base), () => W.cmd_set_address(base), 90);
+  await ctrlOut(DFU_ABORT, 0, EMPTY);
+  const st = await getStatus();
+  if (verboseEnabled()) log('  校验前状态: state=' + st.state + ' (' + stateName(st.state) + ') status=' + st.status, 'cmd');
+  if (st.state !== 2) await ensureIdle();
+
+  const ioPtr = W.get_io_ptr() >>> 0;
+  let done = 0;
+  for (let i = 0; i < blockCount; i++) {
+    const len = W.get_block_len(i) >>> 0;
+    const wValue = 2 + i;
+    if (wValue > 0xffff) throw new Error('块编号超出 DfuSe UPLOAD wValue 范围');
+    const dv = await ctrlIn(DFU_UPLOAD, wValue, len);
+    if (dv.byteLength !== len) {
+      throw new Error('UPLOAD 第 ' + (i + 1) + ' 块返回 ' + dv.byteLength + ' 字节，预期 ' + len);
+    }
+    mem().set(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength), ioPtr);
+    const rc = W.verify_block(i, len) | 0;
+    if (rc !== 0) {
+      if (rc > 0) {
+        throw new Error('回读不一致：偏移 0x' + hex8(base + i * 2048 + (rc - 1)) + '（第 ' + (i + 1) + ' 块第 ' + rc + ' 字节）');
+      }
+      throw new Error('回读校验内部错误 (code ' + rc + ')');
+    }
+    done += len;
+    setProgress(0.86 + 0.12 * ((i + 1) / blockCount), '回读校验 ' + (i + 1) + '/' + blockCount + ' 块');
+  }
+  log('回读校验通过: ' + done + ' 字节与固件完全一致', 'ok');
+  return done;
+}
+
+/* --------------------------- start / leave DFU --------------------------- */
+
+async function startFirmware() {
+  const base = W.get_image_base() >>> 0;
+  log('启动固件: ensureIdle → SET_ADDRESS 0x' + hex8(base) + ' → 零长度 DNLOAD wValue=0', 'step');
+  await ensureIdle();
+  await specialCommand('SET_ADDRESS 0x' + hex8(base), () => W.cmd_set_address(base), 90);
+  await ctrlOut(DFU_DNLOAD, 0, EMPTY);
+  try {
+    const st = await getStatus();
+    log('启动完成: status=' + st.status + ' state=' + st.state + ' (' + stateName(st.state) + ')', 'ok');
+  } catch (_) {
+    log('设备已复位/断开（启动后的正常现象）', 'info');
+  }
+}
+
+/* --------------------------- main flash flow --------------------------- */
+
+async function flash() {
+  if (APP.busy || !W) return;
+  if (!APP.firmware || !APP.plan || !APP.connected || !APP.device) return;
+
+  const fw = APP.firmware;
+  const p = APP.plan;
+  const eraseAll = $('#opt-eraseall').checked;
+  const doVerify = $('#opt-verify').checked;
+  const doStart = $('#opt-start').checked;
+
+  APP.busy = true;
+  updateControls();
+  setProgress(0, '准备中…');
+  setStatePill('准备', 'pill-info');
+  log('===== 开始烧录 ' + fw.name + '（' + fw.size + ' 字节 @ 0x' + hex8(fw.base) + '）=====', 'step');
+
+  try {
+    setStatePill('进入 IDLE', 'pill-info');
+    await ensureIdle();
+    log('设备已处于 dfuIDLE', 'ok');
+
+    if (eraseAll) {
+      setStatePill('整片擦除', 'pill-info');
+      log('整片擦除 (MASS_ERASE 0x41)...', 'step');
+      setProgress(0.02, '整片擦除中…');
+      await specialCommand('MASS_ERASE', () => W.cmd_erase_mass(), 120);
+      setProgress(0.2, '整片擦除完成');
+      log('整片擦除完成', 'ok');
+    } else {
+      const n = p.erases.length;
+      setStatePill('擦除扇区', 'pill-info');
+      log('擦除 ' + n + ' 个扇区...', 'step');
+      for (let i = 0; i < n; i++) {
+        const addr = p.erases[i] >>> 0;
+        setProgress(0.02 + 0.18 * (i / n), '擦除扇区 ' + (i + 1) + '/' + n + ' (0x' + hex8(addr) + ')');
+        await specialCommand('ERASE_PAGE 0x' + hex8(addr), () => W.cmd_erase_sector(addr), 90);
+        log('  ✓ 擦除 0x' + hex8(addr) + '（' + (i + 1) + '/' + n + '）', 'ok');
+      }
+      setProgress(0.2, '擦除完成（' + n + ' 个扇区）');
+      log('已擦除 ' + n + ' 个扇区', 'ok');
+    }
+
+    setStatePill('写入中', 'pill-info');
+    const total = p.blocks;
+    log('写入 ' + total + ' 块（2048 B/块，末块 ' + p.lastLen + ' B）...', 'step');
+    for (let i = 0; i < total; i++) {
+      const addr = W.get_block_addr(i) >>> 0;
+      const len = W.get_block_len(i) >>> 0;
+      const ptr = W.get_block_ptr(i) >>> 0;
+      await specialCommand('SET_ADDRESS 0x' + hex8(addr), () => W.cmd_set_address(addr), 90);
+      const chunk = mem().slice(ptr, ptr + len);
+      await ctrlOut(DFU_DNLOAD, 2, chunk);
+      await pollComplete('DNLOAD #' + (i + 1) + ' (0x' + hex8(addr) + ', ' + len + ' B)', 30);
+      setProgress(0.2 + 0.65 * ((i + 1) / total), '写入 ' + (i + 1) + '/' + total + ' 块 · 0x' + hex8(addr) + ' · ' + len + ' B');
+      if (verboseEnabled() || (i + 1) === total || (i % 16) === 0) {
+        log('  写入 0x' + hex8(addr) + '..0x' + hex8(addr + len - 1) + '（' + (i + 1) + '/' + total + '）', 'cmd');
+      }
+    }
+    log('写入完成: ' + fw.size + ' 字节', 'ok');
+
+    if (doVerify) {
+      setStatePill('回读校验', 'pill-info');
+      setProgress(0.86, '回读校验中…');
+      await verifyReadback(total);
+      setProgress(0.98, '回读校验通过');
+    } else {
+      log('回读校验: 已跳过（等价于 --no-verify）', 'warn');
+    }
+
+    if (doStart) {
+      setStatePill('启动固件', 'pill-info');
+      setProgress(0.99, '启动固件…');
+      await startFirmware();
+    } else {
+      log('启动固件: 已跳过（等价于 --no-start）', 'warn');
+    }
+
+    setProgress(1, '完成');
+    setStatePill('完成', 'pill-ok');
+    log('===== 全部完成：固件已写入并校验 =====', 'ok');
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    log('烧录失败: ' + msg, 'error');
+    if (err && err.name === 'NotFoundError') {
+      log('设备已断开：可能已复位或退出 DFU。若固件没有运行，请重新进入 DFU 模式后再烧录。', 'warn');
+    } else {
+      log('提示：若出现 transfer error / stall（类似 dfu-util 的 LIBUSB_ERROR_PIPE），请让板子重新进入 ROM DFU 模式后重试；仍失败可改用已验证的 winusb_flasher.exe。', 'warn');
+    }
+    setStatePill('失败', 'pill-err');
+    setProgress(0, '失败 — 见日志');
+  } finally {
+    APP.busy = false;
+    if (!APP.connected) {
+      applyFallbackMap();
+      renderDevice();
+      rebuildPlan();
+    }
+    updateControls();
+  }
+}
+
+/* --------------------------- wiring / init --------------------------- */
+
+function wireEvents() {
+  const dz = $('#dropzone');
+  const fi = $('#file-input');
+
+  fi.addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f) await handleFile(f);
+  });
+
+  dz.addEventListener('click', () => { if (!APP.busy) fi.click(); });
+  dz.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!APP.busy) fi.click(); }
+  });
+  for (const ev of ['dragenter', 'dragover']) {
+    dz.addEventListener(ev, (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!APP.busy) dz.classList.add('drag');
+    });
+  }
+  for (const ev of ['dragleave', 'dragend']) {
+    dz.addEventListener(ev, (e) => {
+      e.preventDefault(); e.stopPropagation();
+      dz.classList.remove('drag');
+    });
+  }
+  dz.addEventListener('drop', async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    dz.classList.remove('drag');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && !APP.busy) await handleFile(f);
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+
+  const baseInput = $('#base-input');
+  baseInput.addEventListener('change', async () => {
+    if (APP.busy || !APP.file) return;
+    if (APP.firmware && APP.firmware.kind === 'Intel HEX') return;
+    await parseFirmware();
+  });
+  baseInput.addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); baseInput.blur(); baseInput.dispatchEvent(new Event('change')); }
+  });
+
+  $('#connect-btn').addEventListener('click', connectDevice);
+  $('#disconnect-btn').addEventListener('click', disconnectDevice);
+  $('#flash-btn').addEventListener('click', flash);
+  $('#log-clear').addEventListener('click', clearLog);
+  $('#selftest-btn').addEventListener('click', runSelfTest);
+  $('#opt-eraseall').addEventListener('change', renderPlan);
+
+  if (navigator.usb) navigator.usb.addEventListener('disconnect', onUsbDisconnect);
+}
+
+async function init() {
+  updateBrowserPill();
+  wireEvents();
+  renderMemMap();
+  renderPlan();
+  renderFirmware();
+  renderDevice();
+  updateControls();
+  try {
+    await initWasm();
+    log('页面就绪：WASM 核心已加载，0 个外部请求。', 'ok');
+    if (location.protocol === 'file:') {
+      log('警告：当前是 file:// 直接打开。WebUSB 在 file:// 下不稳定（可能出现连接后立即断开），请在项目目录运行 python -m http.server 8000，再打开 http://localhost:8000/web_flasher.html。', 'warn');
+    }
+    log('先加载 .hex / .bin，再点击「连接 STM32 DFU 设备」；不接设备可点「WASM 自检」。', 'info');
+  } catch (err) {
+    const badge = $('#core-info');
+    badge.textContent = 'WASM 初始化失败';
+    badge.className = 'pill pill-err';
+    log('WASM 初始化失败: ' + (err && err.message ? err.message : err), 'error');
+  }
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+</script>
+</body>
+</html>
